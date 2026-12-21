@@ -58,6 +58,7 @@
     "eslint-plugin-tsdoc": "^0.5.2",
     "globals": "^17.4.0",
     "jsdom": "^31.0.0",
+    "minimatch": "^11.0.20",
     "prettier": "3.10.2",
     "typedoc": "^0.28.18",
     "typescript": "~6.0.2",
@@ -65,5 +66,8 @@
     "vite": "^8.0.0",
     "vite-plugin-dts": "^5.0.0",
     "vitest": "^5.0.0"
+  },
+  "overrides": {
+    "minimatch": "$minimatch"
   }
 }
