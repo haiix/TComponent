@@ -15,6 +15,7 @@ export default defineConfig(
       'docs',
       'tests/types/**',
       'eslint.config.js',
+      'typedoc.config.js',
       'vite.config.ts',
     ],
   },

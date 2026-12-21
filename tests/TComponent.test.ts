@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ParseOptions, ComponentParams } from '../src/types';
+import type { AbstractComponent } from '../src/AbstractComponent';
 import { TComponent } from '../src/TComponent';
 import { BuildContext } from '../src/BuildContext';
 import { applyParams } from '../src/utils/applyParams';
@@ -33,8 +34,11 @@ describe('TComponent - Caller-managed Construction Failure Cleanup', () => {
         this: BuildContext,
         ...args
       ) {
-        if (!failed.includes(this.component as TComponent)) {
-          failed.push(this.component as TComponent);
+        if (
+          this.component instanceof Broken &&
+          !failed.includes(this.component)
+        ) {
+          failed.push(this.component);
           this.component.signal.addEventListener('abort', cleanup, {
             once: true,
           });
@@ -149,10 +153,10 @@ describe('TComponent - Caller-managed Construction Failure Cleanup', () => {
   it('propagates ID resolution errors and lets the caller abort the failed instance', () => {
     const error = new Error('ID resolution failed');
     const click = vi.fn();
-    let failed: TComponent | undefined;
+    let failed: AbstractComponent | undefined;
     vi.spyOn(BuildContext.prototype, 'resolveIdReferences').mockImplementation(
       function (this: BuildContext) {
-        failed = this.component as TComponent;
+        failed = this.component;
         throw error;
       },
     );
