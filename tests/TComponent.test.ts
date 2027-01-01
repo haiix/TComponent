@@ -1051,3 +1051,130 @@ describe('TComponent - Props Event Binding (applyParams Integration)', () => {
     expect(app.handleParentClick).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('TComponent - Customized Built-in Elements', () => {
+  it('instantiates a customized built-in root element with lifecycle callbacks, events, and registry recovery', () => {
+    const events: string[] = [];
+
+    class FancyButton extends HTMLButtonElement {
+      static observedAttributes = ['data-label'];
+
+      constructor() {
+        super();
+        events.push('constructor');
+      }
+
+      connectedCallback() {
+        events.push('connected');
+      }
+
+      disconnectedCallback() {
+        events.push('disconnected');
+      }
+
+      attributeChangedCallback(
+        name: string,
+        _oldValue: string | null,
+        newValue: string | null,
+      ) {
+        events.push(`attr:${name}=${newValue}`);
+      }
+    }
+    customElements.define('tc-fancy-button', FancyButton, {
+      extends: 'button',
+    });
+
+    const handleClick = vi.fn();
+    class ButtonComponent extends TComponent<FancyButton> {
+      static template =
+        '<button is="tc-fancy-button" data-label="go" onclick="onClick">Hello</button>';
+      onClick = handleClick;
+    }
+
+    const component = new ButtonComponent();
+    expect(component.element).toBeInstanceOf(FancyButton);
+    expect(component.element.getAttribute('is')).toBe('tc-fancy-button');
+    expect(component.element.textContent).toBe('Hello');
+    expect(ButtonComponent.from(component.element)).toBe(component);
+
+    document.body.append(component.element);
+    try {
+      component.element.click();
+      expect(handleClick).toHaveBeenCalledTimes(1);
+    } finally {
+      component.destroy();
+    }
+
+    component.element.click();
+    expect(handleClick).toHaveBeenCalledTimes(1);
+    expect(events).toEqual([
+      'constructor',
+      'attr:data-label=go',
+      'connected',
+      'disconnected',
+    ]);
+  });
+
+  it('instantiates descendant and slotted customized built-in elements with getById validation', () => {
+    class DescendantButton extends HTMLButtonElement {}
+    class NestedSpan extends HTMLSpanElement {}
+    customElements.define('tc-descendant-button', DescendantButton, {
+      extends: 'button',
+    });
+    customElements.define('tc-nested-span', NestedSpan, { extends: 'span' });
+
+    class Wrapper extends TComponent<HTMLDivElement> {
+      static template = '<div id="slot-host"></div>';
+      constructor(params: ComponentParams) {
+        super(params);
+        applyParams(this, this.getById('slot-host', HTMLDivElement), params);
+      }
+    }
+
+    class App extends TComponent<HTMLDivElement> {
+      static uses = { Wrapper };
+      static template = `
+        <div>
+          <button id="direct" is="tc-descendant-button">
+            <span id="nested" is="tc-nested-span">Inner</span>
+          </button>
+          <wrapper>
+            <button id="slotted" is="tc-descendant-button">Slotted</button>
+          </wrapper>
+        </div>
+      `;
+    }
+
+    const app = new App();
+    const direct = app.getById('direct', DescendantButton);
+    const nested = app.getById('nested', NestedSpan);
+    const slotted = app.getById('slotted', DescendantButton);
+
+    expect(direct).toBeInstanceOf(DescendantButton);
+    expect(direct.getAttribute('is')).toBe('tc-descendant-button');
+    expect(nested).toBeInstanceOf(NestedSpan);
+    expect(nested.getAttribute('is')).toBe('tc-nested-span');
+    expect(slotted).toBeInstanceOf(DescendantButton);
+    expect(slotted.getAttribute('is')).toBe('tc-descendant-button');
+    expect(slotted.textContent).toBe('Slotted');
+  });
+
+  it('preserves customized built-in root elements when static namespaceURI is explicitly HTML', () => {
+    class ExplicitHtmlButton extends HTMLButtonElement {}
+    customElements.define('tc-explicit-html-button', ExplicitHtmlButton, {
+      extends: 'button',
+    });
+
+    class ExplicitHtmlComponent extends TComponent<ExplicitHtmlButton> {
+      static namespaceURI = 'http://www.w3.org/1999/xhtml';
+      static template =
+        '<button is="tc-explicit-html-button">Explicit</button>';
+    }
+
+    const component = new ExplicitHtmlComponent();
+    expect(component.element).toBeInstanceOf(ExplicitHtmlButton);
+    expect(component.element.getAttribute('is')).toBe(
+      'tc-explicit-html-button',
+    );
+  });
+});
