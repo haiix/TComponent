@@ -727,3 +727,166 @@ describe('BuildContext - Custom Components (uses)', () => {
     expect(rootElement.querySelector('.child-span')).toBeTruthy();
   });
 });
+
+describe('BuildContext - Customized Built-in Elements', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    { ns: undefined, suffix: 'undef' },
+    { ns: null, suffix: 'null' },
+    { ns: HTML_NAMESPACE_URI, suffix: 'xhtml' },
+  ] as const)(
+    'passes "is" creation options for root and descendant HTML elements with namespace $ns',
+    ({ ns, suffix }) => {
+      const rootIs = `ctx-root-${suffix}`;
+      const childIs = `ctx-child-${suffix}`;
+      class RootSection extends HTMLElement {}
+      class ChildButton extends HTMLButtonElement {}
+      customElements.define(rootIs, RootSection, { extends: 'section' });
+      customElements.define(childIs, ChildButton, { extends: 'button' });
+
+      const ast = parseTemplate(
+        `<section is="${rootIs}"><button is="${childIs}">Go</button></section>`,
+      );
+      const context = new BuildContext(new DummyOwner(), {});
+      const create = vi.spyOn(document, 'createElement');
+      const createNS = vi.spyOn(document, 'createElementNS');
+      const root = context.build(ast, ns);
+      const button = root.firstElementChild!;
+
+      const expectedCreate =
+        ns === HTML_NAMESPACE_URI ? [] : [['section', { is: rootIs }]];
+      const expectedCreateNS =
+        ns === HTML_NAMESPACE_URI
+          ? [
+              [HTML_NAMESPACE_URI, 'section', { is: rootIs }],
+              [HTML_NAMESPACE_URI, 'button', { is: childIs }],
+            ]
+          : [[HTML_NAMESPACE_URI, 'button', { is: childIs }]];
+
+      expect(create.mock.calls).toEqual(expectedCreate);
+      expect(createNS.mock.calls).toEqual(expectedCreateNS);
+      expect(root).toBeInstanceOf(RootSection);
+      expect(root.getAttribute('is')).toBe(rootIs);
+      expect(button).toBeInstanceOf(ChildButton);
+      expect(button.getAttribute('is')).toBe(childIs);
+      expect(button.textContent).toBe('Go');
+    },
+  );
+
+  it('instantiates customized built-in elements inside SVG and MathML HTML integration boundaries', () => {
+    class BoundaryButton extends HTMLButtonElement {}
+    customElements.define('ctx-boundary-btn', BoundaryButton, {
+      extends: 'button',
+    });
+
+    const context = new BuildContext(new DummyOwner(), {});
+    const svgRoot = context.build(
+      parseTemplate(
+        '<svg><foreignObject><button is="ctx-boundary-btn">SVG</button></foreignObject></svg>',
+      ),
+    );
+    const mathRoot = context.build(
+      parseTemplate(
+        '<math><mi><button is="ctx-boundary-btn">Math</button></mi></math>',
+      ),
+    );
+
+    const svgBtn = svgRoot.querySelector('button')!;
+    const mathBtn = mathRoot.querySelector('button')!;
+    expect(svgBtn).toBeInstanceOf(BoundaryButton);
+    expect(svgBtn.namespaceURI).toBe(HTML_NAMESPACE_URI);
+    expect(svgBtn.getAttribute('is')).toBe('ctx-boundary-btn');
+    expect(mathBtn).toBeInstanceOf(BoundaryButton);
+    expect(mathBtn.namespaceURI).toBe(HTML_NAMESPACE_URI);
+    expect(mathBtn.getAttribute('is')).toBe('ctx-boundary-btn');
+  });
+
+  it('preserves customized built-in elements inside native template content and clones', () => {
+    class TemplateButton extends HTMLButtonElement {}
+    customElements.define('ctx-template-btn', TemplateButton, {
+      extends: 'button',
+    });
+
+    const context = new BuildContext(new DummyOwner(), {});
+    const template = context.build(
+      parseTemplate(
+        '<template><button is="ctx-template-btn">Row</button></template>',
+      ),
+    ) as HTMLTemplateElement;
+
+    const innerButton = template.content.querySelector('button')!;
+    expect(innerButton).toBeInstanceOf(TemplateButton);
+    expect(innerButton.getAttribute('is')).toBe('ctx-template-btn');
+
+    const clone = document.importNode(template.content, true);
+    const clonedButton = clone.querySelector('button')!;
+    expect(clonedButton).toBeInstanceOf(TemplateButton);
+    expect(clonedButton.getAttribute('is')).toBe('ctx-template-btn');
+  });
+
+  it('retains the internal "is" value for deferred custom element upgrades', () => {
+    const context = new BuildContext(new DummyOwner(), {});
+    const button = context.build(
+      parseTemplate('<button is="ctx-deferred-btn">Later</button>'),
+    );
+    expect(button).toBeInstanceOf(HTMLButtonElement);
+    expect(button.getAttribute('is')).toBe('ctx-deferred-btn');
+
+    class DeferredButton extends HTMLButtonElement {}
+    customElements.define('ctx-deferred-btn', DeferredButton, {
+      extends: 'button',
+    });
+
+    document.body.append(button);
+    try {
+      expect(button).toBeInstanceOf(DeferredButton);
+    } finally {
+      button.remove();
+    }
+  });
+
+  it('does not pass "is" creation options for non-HTML namespaces, empty values, or prototype-inherited attributes', () => {
+    class InheritedButton extends HTMLButtonElement {}
+    customElements.define('ctx-inherited-btn', InheritedButton, {
+      extends: 'button',
+    });
+
+    const svgAst = parseTemplate(
+      '<svg is="ctx-svg"><rect is="ctx-rect"></rect></svg>',
+    );
+    const emptyIsAst = parseTemplate('<button is="">Empty</button>');
+    const context = new BuildContext(new DummyOwner(), {});
+    const create = vi.spyOn(document, 'createElement');
+    const createNS = vi.spyOn(document, 'createElementNS');
+
+    const svg = context.build(svgAst);
+    const customNs = context.build(
+      { t: 'button', a: { is: 'ctx-inherited-btn' }, c: [] },
+      'urn:custom',
+    );
+    const emptyIs = context.build(emptyIsAst);
+    const inheritedAttrs = Object.create({ is: 'ctx-inherited-btn' }) as Record<
+      string,
+      string
+    >;
+    const inherited = context.build({ t: 'button', a: inheritedAttrs, c: [] });
+
+    expect(createNS.mock.calls).toEqual([
+      [SVG_NAMESPACE_URI, 'svg'],
+      [SVG_NAMESPACE_URI, 'rect'],
+      ['urn:custom', 'button'],
+    ]);
+    expect(create.mock.calls).toEqual([['button'], ['button']]);
+    expect(svg.getAttribute('is')).toBe('ctx-svg');
+    expect(svg.firstElementChild?.getAttribute('is')).toBe('ctx-rect');
+    expect(customNs.namespaceURI).toBe('urn:custom');
+    expect(customNs.getAttribute('is')).toBe('ctx-inherited-btn');
+    expect(customNs).not.toBeInstanceOf(InheritedButton);
+    expect(emptyIs.getAttribute('is')).toBe('');
+    expect(inherited).not.toBeInstanceOf(InheritedButton);
+    expect(inherited.hasAttribute('is')).toBe(false);
+  });
+});

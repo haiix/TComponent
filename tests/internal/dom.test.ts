@@ -1,15 +1,14 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   isSafeTagName,
   createNativeElement,
   mergeClass,
   mergeStyle,
   applyAttributes,
+  HTML_NAMESPACE_URI,
   SVG_NAMESPACE_URI,
   MATHML_NAMESPACE_URI,
 } from '../../src/internal/dom';
-
-const HTML_NAMESPACE_URI = 'http://www.w3.org/1999/xhtml';
 
 describe('isSafeTagName', () => {
   it('returns true for valid tag names', () => {
@@ -58,6 +57,98 @@ describe('createNativeElement', () => {
   it('throws an error for invalid tag names', () => {
     expect(() => createNativeElement('<invalid>')).toThrow(
       '[TComponent] Invalid tag name: <invalid>',
+    );
+  });
+
+  describe('customized built-in elements', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it.each([undefined, null] as const)(
+      'passes the "is" option to createElement when namespace is %s',
+      (ns) => {
+        const tag = `dom-btn-${ns === null ? 'null' : 'undef'}`;
+        class DomButton extends HTMLButtonElement {}
+        customElements.define(tag, DomButton, { extends: 'button' });
+
+        const create = vi.spyOn(document, 'createElement');
+        const { element, childNs } = createNativeElement('button', ns, {
+          is: tag,
+        });
+
+        expect(create).toHaveBeenCalledExactlyOnceWith('button', { is: tag });
+        expect(element).toBeInstanceOf(DomButton);
+        expect(element.namespaceURI).toBe(HTML_NAMESPACE_URI);
+        expect(childNs).toBe(ns);
+      },
+    );
+
+    it('passes the "is" option to createElementNS for the HTML namespace', () => {
+      class HtmlNsButton extends HTMLButtonElement {}
+      customElements.define('dom-html-ns-btn', HtmlNsButton, {
+        extends: 'button',
+      });
+
+      const createNS = vi.spyOn(document, 'createElementNS');
+      const { element, childNs } = createNativeElement(
+        'button',
+        HTML_NAMESPACE_URI,
+        { is: 'dom-html-ns-btn' },
+      );
+
+      expect(createNS).toHaveBeenCalledExactlyOnceWith(
+        HTML_NAMESPACE_URI,
+        'button',
+        { is: 'dom-html-ns-btn' },
+      );
+      expect(element).toBeInstanceOf(HtmlNsButton);
+      expect(childNs).toBe(HTML_NAMESPACE_URI);
+    });
+
+    it.each([
+      { label: 'undefined options', options: undefined },
+      { label: 'empty options object', options: {} },
+      { label: 'empty "is" value', options: { is: '' } },
+    ])(
+      'omits creation options for HTML elements with $label',
+      ({ options }) => {
+        const create = vi.spyOn(document, 'createElement');
+        const createNS = vi.spyOn(document, 'createElementNS');
+
+        createNativeElement('button', undefined, options);
+        createNativeElement('button', HTML_NAMESPACE_URI, options);
+
+        expect(create).toHaveBeenCalledExactlyOnceWith('button');
+        expect(createNS).toHaveBeenCalledExactlyOnceWith(
+          HTML_NAMESPACE_URI,
+          'button',
+        );
+      },
+    );
+
+    it.each([
+      { tagName: 'rect', ns: SVG_NAMESPACE_URI, expectedNs: SVG_NAMESPACE_URI },
+      {
+        tagName: 'mrow',
+        ns: MATHML_NAMESPACE_URI,
+        expectedNs: MATHML_NAMESPACE_URI,
+      },
+      { tagName: 'button', ns: 'urn:custom', expectedNs: 'urn:custom' },
+      { tagName: 'svg', ns: undefined, expectedNs: SVG_NAMESPACE_URI },
+      { tagName: 'svg', ns: HTML_NAMESPACE_URI, expectedNs: SVG_NAMESPACE_URI },
+      { tagName: 'math', ns: undefined, expectedNs: MATHML_NAMESPACE_URI },
+    ])(
+      'omits the "is" option for non-HTML element <$tagName> (ns: $ns)',
+      ({ tagName, ns, expectedNs }) => {
+        const createNS = vi.spyOn(document, 'createElementNS');
+        const { element } = createNativeElement(tagName, ns, {
+          is: 'non-html-custom',
+        });
+
+        expect(createNS).toHaveBeenCalledExactlyOnceWith(expectedNs, tagName);
+        expect(element.namespaceURI).toBe(expectedNs);
+      },
     );
   });
 });

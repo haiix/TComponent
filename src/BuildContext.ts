@@ -79,7 +79,12 @@ export class BuildContext {
     signal?: AbortSignal,
   ): Element {
     // Preserve null for internal HTML boundaries and explicit appendChildren() namespaces.
-    const { element, childNs } = createNativeElement(tNode.t, ns);
+    const is = Object.hasOwn(tNode.a, 'is') ? tNode.a.is : undefined;
+    const { element, childNs } = createNativeElement(
+      tNode.t,
+      ns,
+      is ? { is } : undefined,
+    );
     this.processAttributes(element, tNode.a, signal);
     this.appendChildren(element, tNode.c, childNs, signal);
 

@@ -1,5 +1,6 @@
 import { throwError } from './messages';
 
+export const HTML_NAMESPACE_URI = 'http://www.w3.org/1999/xhtml';
 export const SVG_NAMESPACE_URI = 'http://www.w3.org/2000/svg';
 export const MATHML_NAMESPACE_URI = 'http://www.w3.org/1998/Math/MathML';
 
@@ -8,7 +9,7 @@ export const MATHML_NAMESPACE_URI = 'http://www.w3.org/1998/Math/MathML';
  * Preserves case for SVG, MathML, and XML documents.
  */
 export function normalizeAttributeName(target: Element, name: string): string {
-  return target.namespaceURI === 'http://www.w3.org/1999/xhtml' &&
+  return target.namespaceURI === HTML_NAMESPACE_URI &&
     target.ownerDocument.contentType === 'text/html'
     ? name.replace(/[A-Z]/gu, (letter) => letter.toLowerCase())
     : name;
@@ -82,11 +83,13 @@ export function isSafeTagName(tagName: string): boolean {
 }
 
 /**
- * Creates a native DOM element with optional namespace handling.
+ * Creates a native DOM element with optional namespace and creation options handling.
  *
  * @param tagName - The tag name of the element to create. Must be a valid HTML/XML tag name.
  * @param ns - Optional namespace URI to use for element creation. If not provided,
  *             the function may infer it based on the tag name (e.g., `svg`, `math`).
+ * @param options - Optional element creation options (such as `is` for customized built-in elements).
+ *                  Only applied to HTML-namespace elements when a non-empty `is` value is provided.
  *
  * @returns An object containing:
  * - `element`: The created DOM element.
@@ -95,6 +98,7 @@ export function isSafeTagName(tagName: string): boolean {
 export function createNativeElement(
   tagName: string,
   ns?: string | null,
+  options?: ElementCreationOptions,
 ): { element: Element; childNs?: string | null } {
   if (!isSafeTagName(tagName)) {
     throwError(`Invalid tag name: ${tagName}`);
@@ -107,9 +111,21 @@ export function createNativeElement(
     elementNs = MATHML_NAMESPACE_URI;
   }
 
-  const element = elementNs
-    ? document.createElementNS(elementNs, tagName)
-    : document.createElement(tagName);
+  const creationOptions =
+    options?.is && (!elementNs || elementNs === HTML_NAMESPACE_URI)
+      ? { is: options.is }
+      : undefined;
+
+  let element: Element;
+  if (elementNs) {
+    element = creationOptions
+      ? document.createElementNS(elementNs, tagName, creationOptions)
+      : document.createElementNS(elementNs, tagName);
+  } else {
+    element = creationOptions
+      ? document.createElement(tagName, creationOptions)
+      : document.createElement(tagName);
+  }
 
   const childNs =
     tagName.toLowerCase() === 'foreignobject' && elementNs === SVG_NAMESPACE_URI
